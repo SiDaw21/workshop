@@ -2,9 +2,9 @@ import * as THREE from '/node_modules/three/build/three.module.js';
 import { OrbitControls } from '/node_modules/three/examples/jsm/controls/OrbitControls.js';
 
 const $ = s => document.querySelector(s);
-const host = $('#canvasHost'), listEl = $('#partList'), detailContent = $('#detailContent'), detailEmpty = $('#detailEmpty');
+const host = $('#canvasHost'), listEl = $('#partList'), detailContent = $('#detailContent'), detailEmpty = $('#detailEmpty'), manualOverlay = $('#manualOverlay');
 const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
-let parts = [], repairData = null, sources = [], repairs = [], mode = 'parts', filter = 'all';
+let parts = [], repairData = null, sources = [], repairs = [], mode = 'parts', filter = 'all', manualPartId = null, manualOpId = null;
 let scene, camera, renderer, controls, carRoot, hoodPivot, hoodOpen = false, hoveredId = null, selectedId = null, selectedRepairId = null;
 const hitMeshes = [], byPart = new Map(), baseEmissive = new WeakMap();
 const focus = {hood:[0,1.25,-2], 'cylinder-head':[0,1.25,-1.7],engine:[0,1,-1.8],spark:[0,1.35,-1.8],battery:[-.75,1,-1.8],door:[1.3,1.1,.1],headlight:[.8,1.2,-3],wheel:[1.3,.65,-2.1],brake:[1.48,.65,-2.1]};
@@ -59,16 +59,60 @@ function selectRepair(id){
   detailContent.querySelector('.detail-close').addEventListener('click',closeDetails);
   $('#sceneNote').classList.add('hide');
 }
-function selectPart(id){
-  const part=parts.find(x=>x.id===id);if(!part)return;
-  selectedId=id;selectedRepairId=null;refreshHighlights();renderCatalog();detailEmpty.hidden=true;detailContent.hidden=false;
-  const sourceList=part.sources?.length?`<section class="detail-section source-section"><div class="section-title"><b>ИСТОЧНИКИ И ОГРАНИЧЕНИЯ</b><span>ПРОВЕРЬТЕ</span></div>${part.sources.map(s=>`<a class="source-item" href="${safe(s.url)}" target="_blank" rel="noreferrer"><span class="source-kind">${safe(s.kind)}</span><span>${safe(s.label)}</span><i>↗</i></a>`).join('')}</section>`:'';
-  const diag=part.diagram?`<div class="detail-section"><div class="section-title"><b>СХЕМА УЗЛА</b><span>УЧЕБНАЯ</span></div><div class="diagram"><img src="${safe(part.diagram)}" alt="Схема: ${safe(part.name)}"/></div><div class="diagram-caption">${safe(part.diagramCaption||'')}</div></div>`:'';
-  detailContent.innerHTML=`<div class="detail-head"><div><div class="detail-label">${safe(part.group)} / ДЕМО-КАРТОЧКА</div><h2>${safe(part.name)}</h2></div><button class="detail-close" aria-label="Закрыть">×</button></div><p class="part-subtitle">${safe(part.subtitle)}</p><div class="operation-empty"><b>НЕ ЗАВОДСКАЯ ИНСТРУКЦИЯ</b><p>Это первоначальная демонстрационная карточка. Для рабочих процедур откройте режим «Ремонтный справочник»: там показана применимость и статус источника.</p></div><section class="detail-section"><div class="section-title"><b>ОБЩИЕ ШАГИ ДЛЯ ЗНАКОМСТВА</b><span>${part.steps.length} ШАГОВ</span></div><ol class="steps">${part.steps.map(s=>`<li>${safe(s)}</li>`).join('')}</ol></section><section class="detail-section"><div class="section-title"><b>МОМЕНТ ЗАТЯЖКИ</b><span>${safe(part.torque.label||'СПРАВОЧНО')}</span></div><div class="torque-card"><div class="torque-value"><strong>${safe(part.torque.value)}</strong><span>${safe(part.torque.unit)}</span></div><div class="torque-note">${safe(part.torque.note)}</div></div></section>${diag}${sourceList}`;
-  detailContent.querySelector('.detail-close').addEventListener('click',closeDetails);
-  const point=focus[id];if(point&&controls){controls.target.set(...point);controls.update();}
+const manualOperationIds={
+ wheel:['wheel-tyre','wheel-bearing','wheel-grease','front-suspension','rear-suspension','alignment','front-brake-pads','front-brake-disc','rear-brake-shoes','brake-bleed','brake-master'],
+ brake:['wheel-tyre','wheel-bearing','front-brake-pads','front-brake-disc','rear-brake-shoes','brake-bleed','brake-master'],
+ engine:['engine-compression','engine-valve-clearance','engine-chain-adjust','engine-chain-wear','engine-chain-replace','engine-head-install','engine-remove-install','cylinder-block','piston-rod','crankshaft','oil-service','oil-pump','coolant-service','thermostat','water-pump','exhaust-leak','exhaust-remove'],
+ hood:['engine-compression','engine-valve-clearance','engine-chain-adjust','engine-chain-wear','engine-chain-replace','engine-head-install','engine-remove-install','fuel-carb-id','fuel-carb-idle','fuel-carb-start','fuel-pump','fuel-carb-float','coolant-service','thermostat','water-pump','ignition-timing'],
+ 'cylinder-head':['engine-valve-clearance','engine-chain-adjust','engine-chain-wear','engine-chain-replace','engine-head-install','cylinder-head-repair'],
+ spark:['ignition-timing','engine-compression','engine-valve-clearance'],
+ battery:['battery-service','charging-check','generator-service','starter-check','electrical-wiring'],
+ headlight:['electrical-wiring'],door:['body-doors','body-corrosion']
+};
+function opById(id){return repairs.find(op=>op.id===id);}
+function manualGroup(op){
+ if(op.systemId==='brakes')return 'Тормозная система';
+ if(['wheel-tyre','wheel-bearing','wheel-grease','alignment'].includes(op.id))return 'Колесо и ступица';
+ if(op.systemId==='chassis')return 'Подвеска и ходовая';
+ if(['fuel','cooling'].includes(op.systemId))return 'Смежные системы';
+ return op.systemName;
 }
-function closeDetails(){selectedId=null;selectedRepairId=null;detailContent.hidden=true;detailEmpty.hidden=false;refreshHighlights();renderCatalog();}
+function manualStatus(status){
+ return status==='secondary-detailed'?'ПРОЦЕДУРА · ВТОРИЧНЫЙ ИСТОЧНИК':status==='secondary-conflict'||status==='blocked-conflict'?'КОНФЛИКТ · НЕ ИСПОЛЬЗОВАТЬ':status==='index-only'?'ТОЛЬКО УКАЗАТЕЛЬ · ИНСТРУКЦИИ НЕТ':'ТРЕБУЕТ ПРОВЕРКИ';
+}
+function manualArticle(op,part){
+ if(!op)return `<div class="manual-cover"><p class="manual-kicker">ИНТЕРАКТИВНОЕ РЕМОНТНОЕ ПОСОБИЕ</p><h1>${safe(part.name)}<br/><span>РАЗДЕЛЫ И ОПЕРАЦИИ</span></h1><p class="manual-intro">Выберите главу в оглавлении. Здесь показаны все связанные с узлом ремонтные карточки. У каждой указаны полнота, применимость и источники; запись «только указатель» не является инструкцией.</p><div class="manual-summary"><b>${repairData.vehicle.model} · ${repairData.vehicle.year}</b><span>${safe(repairData.vehicle.engine)} · штатная конфигурация — уточнять по автомобилю</span></div><div class="manual-index-grid">${relatedManualOps(part.id).map((item,i)=>`<button class="manual-index-card" data-manual-op="${safe(item.id)}"><span>${String(i+1).padStart(2,'0')} / ${safe(manualGroup(item))}</span><b>${safe(item.title)}</b><small>${safe(manualStatus(item.status))}</small></button>`).join('')}</div></div>`;
+ const blocked=['blocked-conflict','secondary-conflict'].includes(op.status);
+ const steps=op.steps?.length?`<section class="manual-section"><div class="manual-section-title"><span>ПОРЯДОК РАБОТ</span><b>${op.steps.length} ЭТАПОВ</b></div><ol class="manual-steps">${op.steps.map(x=>`<li>${safe(x)}</li>`).join('')}</ol></section>`:`<div class="manual-not-ready"><b>${blocked?'ДАННЫЕ ПРОТИВОРЕЧИВЫ — РАЗДЕЛ ЗАБЛОКИРОВАН':'ПОЛНАЯ ИНСТРУКЦИЯ ПОКА НЕ ПОДГОТОВЛЕНА'}</b><p>${safe(op.summary)}</p><p>Не использовать эту карточку как порядок ремонта. Нужны подтверждённые этапы и данные для фактической модификации автомобиля.</p></div>`;
+ const tools=op.tools?.length?`<section class="manual-section"><div class="manual-section-title"><span>ИНСТРУМЕНТ И МАТЕРИАЛЫ</span><b>${op.tools.length}</b></div><ul class="manual-tools">${op.tools.map(x=>`<li>${safe(x)}</li>`).join('')}</ul></section>`:'';
+ const specs=op.specifications?.length?`<section class="manual-section"><div class="manual-section-title"><span>РАЗМЕРЫ И НОРМЫ</span><b>СВЕРИТЬ С ИСТОЧНИКОМ</b></div><div class="manual-specs">${op.specifications.map(x=>`<div><span>${safe(x.label)}</span><b>${safe(x.value)}</b><small>${safe(x.status)}</small></div>`).join('')}</div></section>`:'';
+ const warnings=op.warnings?.length?`<section class="manual-warning"><b>ОГРАНИЧЕНИЯ И БЕЗОПАСНОСТЬ</b><ul>${op.warnings.map(x=>`<li>${safe(x)}</li>`).join('')}</ul></section>`:'';
+ const diagram=op.id==='engine-head-install'?`<section class="manual-section"><div class="diagram"><img src="/assets/head-bolt-order.svg" alt="Учебная схема расположения болтов ГБЦ"/></div><p class="diagram-caption">Учебная схема, не заводская нумерация для ремонта.</p></section>`:'';
+ return `<article class="manual-chapter"><div class="manual-breadcrumb">РЕМОНТНОЕ ПОСОБИЕ <span>/</span> ${safe(manualGroup(op).toLocaleUpperCase('ru'))}</div><div class="manual-chapter-meta"><span>${safe(manualStatus(op.status))}</span><span>${safe(repairData.vehicle.model)} · ${repairData.vehicle.year}</span></div><h1>${safe(op.title)}</h1><p class="manual-intro">${safe(op.summary)}</p>${steps}${tools}${specs}${diagram}${warnings}<section class="manual-sources"><div class="manual-section-title"><span>ИСТОЧНИКИ И ПРОИСХОЖДЕНИЕ ДАННЫХ</span><b>ОФЛАЙН-КАРТОЧКА</b></div>${sourceHtml(op.sources,op.sourceSections)||'<p>Для этой карточки источник ещё не прикреплён; инструкция не опубликована.</p>'}</section></article>`;
+}
+function relatedManualOps(partId){
+ const ids=manualOperationIds[partId]||[];
+ return ids.map(opById).filter(Boolean);
+}
+function openManual(id,opId=null){
+ const part=parts.find(x=>x.id===id);if(!part)return;
+ manualPartId=id;manualOpId=opId;selectedId=id;selectedRepairId=null;hoveredId=null;refreshHighlights();renderCatalog();
+ manualOverlay.hidden=false;manualOverlay.setAttribute('aria-hidden','false');document.body.classList.add('manual-active');renderManual();
+ const point=focus[id];if(point&&controls){controls.target.set(...point);controls.update();}
+}
+function renderManual(){
+ const part=parts.find(x=>x.id===manualPartId);if(!part)return;
+ const ops=relatedManualOps(part.id), query=(manualOverlay.querySelector('#manualSearch')?.value||'').trim().toLocaleLowerCase('ru');
+ const visible=ops.filter(op=>!query||`${op.title} ${op.systemName} ${op.summary}`.toLocaleLowerCase('ru').includes(query));
+ const groups=[...new Set(visible.map(manualGroup))];
+ manualOverlay.innerHTML=`<div class="manual-book"><header class="manual-top"><button class="manual-back" id="manualBack">← <span>К МОДЕЛИ</span></button><div class="manual-brand"><b>ГАРАЖ 05 <i>/</i> РЕМОНТНЫЙ СПРАВОЧНИК</b><small>${safe(repairData.vehicle.model)} · ${repairData.vehicle.year} · ${safe(repairData.vehicle.engine)}</small></div><button class="manual-close" id="manualClose" aria-label="Закрыть пособие">×</button></header><div class="manual-body-layout"><aside class="manual-toc"><p class="manual-kicker">ВЫБРАННЫЙ УЗЕЛ</p><h2>${safe(part.name)}</h2><p class="manual-part-sub">${safe(part.subtitle)}</p><label class="manual-search"><span>⌕</span><input id="manualSearch" value="${safe(query)}" placeholder="Поиск в главах…"></label><div class="manual-toc-list"><button class="manual-toc-item ${manualOpId?'':'active'}" data-manual-op="">Обзор и все разделы <small>${ops.length} операций</small></button>${groups.map(group=>`<div class="manual-toc-group"><span>${safe(group)}</span>${visible.filter(x=>manualGroup(x)===group).map(op=>`<button class="manual-toc-item ${manualOpId===op.id?'active':''}" data-manual-op="${safe(op.id)}"><b>${safe(op.title)}</b><small>${safe(manualStatus(op.status))}</small></button>`).join('')}</div>`).join('')||'<p class="manual-no-results">Ничего не найдено.</p>'}</div><p class="manual-toc-note">Карточки с пометкой «только указатель» ещё не являются инструкциями.</p></aside><main class="manual-reading" id="manualReading">${manualArticle(opById(manualOpId),part)}</main></div></div>`;
+ manualOverlay.querySelector('#manualBack').addEventListener('click',closeManual);manualOverlay.querySelector('#manualClose').addEventListener('click',closeManual);
+ manualOverlay.querySelector('#manualSearch').addEventListener('input',e=>{const value=e.target.value;renderManual();const input=manualOverlay.querySelector('#manualSearch');input.focus();input.setSelectionRange(value.length,value.length);});
+ manualOverlay.querySelectorAll('[data-manual-op]').forEach(button=>button.addEventListener('click',()=>{manualOpId=button.dataset.manualOp||null;renderManual();manualOverlay.querySelector('#manualReading').scrollTop=0;}));
+}
+function closeManual(){manualOverlay.hidden=true;manualOverlay.setAttribute('aria-hidden','true');document.body.classList.remove('manual-active');manualPartId=null;manualOpId=null;selectedId=null;detailContent.hidden=true;detailEmpty.hidden=false;refreshHighlights();renderCatalog();}
+function selectPart(id){openManual(id);}
+function closeDetails(){if(!manualOverlay.hidden){closeManual();return;}selectedId=null;selectedRepairId=null;detailContent.hidden=true;detailEmpty.hidden=false;refreshHighlights();renderCatalog();}
 
 function initScene(){
  scene=new THREE.Scene();scene.fog=new THREE.FogExp2(0x171d19,.018);
