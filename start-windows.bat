@@ -4,6 +4,26 @@ cd /d "%~dp0"
 title VAZ-2105 Workshop
 
 where node >nul 2>nul
+if not errorlevel 1 goto check_npm
+
+set "NODE_HOME="
+if exist "E:\Node JS\node.exe" set "NODE_HOME=E:\Node JS"
+if defined NODE_HOME goto add_node_path
+if exist "%ProgramFiles%\nodejs\node.exe" set "NODE_HOME=%ProgramFiles%\nodejs"
+if defined NODE_HOME goto add_node_path
+if exist "%LOCALAPPDATA%\Programs\nodejs\node.exe" set "NODE_HOME=%LOCALAPPDATA%\Programs\nodejs"
+if defined NODE_HOME goto add_node_path
+
+echo Node.js may be installed but is not on PATH.
+set /p "NODE_HOME=Enter the folder containing node.exe (example: E:\Node JS): "
+
+:add_node_path
+if not defined NODE_HOME goto missing_node
+if not exist "%NODE_HOME%\node.exe" goto missing_node
+set "PATH=%NODE_HOME%;%PATH%"
+
+:check_npm
+where node >nul 2>nul
 if errorlevel 1 goto missing_node
 where npm >nul 2>nul
 if errorlevel 1 goto missing_npm
@@ -30,7 +50,8 @@ echo Node.js was not found. Install Node.js 18 or newer, then try again.
 goto failed
 
 :missing_npm
-echo npm was not found. Reinstall Node.js and make sure npm is included.
+echo npm was not found. Node.js is present, but npm is missing or not in the same folder/PATH.
+echo Install Node.js using the official Windows installer, including npm, then try again.
 goto failed
 
 :old_node
