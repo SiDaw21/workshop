@@ -1,0 +1,13 @@
+{
+  "name": "vaz-2105-workshop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Интерактивный 3D-воркшоп по обслуживанию ВАЗ 2105",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  }
+}

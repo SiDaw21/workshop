@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101313" />
+    <meta name="description" content="Интерактивный справочник ВАЗ-21053 2005 года, двигатель 2103 1,5 л, карбюратор" />
+    <title>Гараж 05 — интерактивный воркшоп</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Гараж 05 — на главную">
+          <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 21.5h3l2.2-7.2a2.6 2.6 0 0 1 2.5-1.8h9.2a2.6 2.6 0 0 1 2.4 1.7l2 5.1H28v4h-2.4a3.6 3.6 0 0 1-7.1 0h-5.1a3.6 3.6 0 0 1-7.1 0H4v-1.8ZM11 17h11l-1-2.4h-9.2L11 17Z" fill="currentColor"/><circle cx="10" cy="23" r="1.4" fill="#101313"/><circle cx="22" cy="23" r="1.4" fill="#101313"/></svg></span>
+          <span class="brand-copy"><b>ГАРАЖ <i>05</i></b><small>ИНТЕРАКТИВНЫЙ ВОРКШОП</small></span>
+        </a>
+        <div class="top-meta"><span class="live-dot"></span><span>ЛАБОРАТОРИЯ · ВАЗ-21053 · 2103 КАРБ.</span><span class="top-divider"></span><span class="mono">BUILD 01.24</span></div>
+        <button class="icon-button help-button" id="helpButton" title="Как пользоваться" aria-label="Как пользоваться"><span>?</span></button>
+      </header>
+
+      <main class="workspace">
+        <aside class="catalog panel-glass">
+          <div class="catalog-heading"><div><p class="eyebrow">КАТАЛОГ УЗЛОВ <span>01 / 09</span></p><h1>Что будем<br/>смотреть?</h1></div><span class="catalog-count">09</span></div>
+          <div class="catalog-mode-switch" role="tablist" aria-label="Режим каталога"><button class="catalog-mode active" data-mode="parts" role="tab" aria-selected="true">3D УЗЛЫ</button><button class="catalog-mode" data-mode="repairs" role="tab" aria-selected="false">РЕМОНТНЫЙ СПРАВОЧНИК</button></div>
+          <div class="search-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.6"/><path d="m13 13 4 4"/></svg><input id="searchInput" placeholder="Найти деталь..." autocomplete="off"/><kbd>⌘ K</kbd></div>
+          <div class="filter-row" role="group" aria-label="Фильтр по системам">
+            <button class="filter-chip active" data-filter="all">Все <span>09</span></button><button class="filter-chip" data-filter="engine">Двигатель</button><button class="filter-chip" data-filter="transmission">Трансмиссия</button><button class="filter-chip" data-filter="chassis">Ходовая</button><button class="filter-chip" data-filter="brakes">Тормоза</button><button class="filter-chip" data-filter="electrical">Электрика</button><button class="filter-chip" data-filter="body">Кузов</button><button class="filter-chip" data-filter="maintenance">ТО</button>
+          </div>
+          <div class="part-list" id="partList" aria-label="Список интерактивных деталей"></div>
+          <div class="catalog-foot"><span class="keyboard-hint"><kbd>1—9</kbd> выбор узла</span><span>Модель <b>21053 · 2005</b></span></div>
+        </aside>
+
+        <section class="viewport" aria-label="Интерактивная 3D модель автомобиля">
+          <div class="view-topline"><div class="view-breadcrumb"><span>ГАРАЖ</span><span class="slash">/</span><b>ОБЗОР МОДЕЛИ</b></div><div class="view-tools"><button class="tool-button" id="resetView" title="Сбросить вид"><svg viewBox="0 0 20 20"><path d="M3.2 9.5a6.8 6.8 0 1 1 1.5 4.4M3.2 4.5v5h5"/></svg><span>СБРОСИТЬ ВИД</span></button><span class="tool-divider"></span><button class="tool-button view-toggle" id="hoodToggle" title="Открыть или закрыть капот"><svg viewBox="0 0 20 20"><path d="M3 13.5h14l-1.5-5h-11L3 13.5ZM5.5 13.5v2m9-2v2M6 8.5l1-2h6l1 2"/></svg><span>КАПОТ</span><i class="switch"><b></b></i></button></div></div>
+          <div class="scene-badge"><span class="badge-icon">53</span><span><b>ВАЗ 21053</b><small>СЕДАН · 1.5 · КАРБЮРАТОР · 2005</small></span></div>
+          <div id="canvasHost" class="canvas-host"><div class="loader" id="loader"><span class="loader-ring"></span><small>СОБИРАЕМ МОДЕЛЬ</small></div></div>
+          <div class="scene-note" id="sceneNote"><span class="note-pulse"></span><span>Нажмите на деталь или выберите её в каталоге</span></div>
+          <div class="view-controls"><button id="zoomOut" aria-label="Уменьшить масштаб">−</button><span>МАСШТАБ</span><button id="zoomIn" aria-label="Увеличить масштаб">+</button><span class="controls-divider"></span><span class="mouse-icon">⌖</span><span>ВРАЩАЙТЕ МЫШЬЮ</span></div>
+          <div class="axis-tag"><span class="axis-x">X</span><span class="axis-z">Z</span><span>3D VIEW</span></div>
+        </section>
+
+        <aside class="details panel-glass" id="detailsPanel" aria-live="polite">
+          <div class="detail-empty" id="detailEmpty"><div class="empty-orbit"><span class="orbit-dot"></span><svg viewBox="0 0 88 88"><circle cx="44" cy="44" r="31"/><circle cx="44" cy="44" r="19"/><path d="M44 3v16m0 50v16M3 44h16m50 0h16"/></svg><b>05</b></div><p class="eyebrow">ВАШ ВИРТУАЛЬНЫЙ ГАРАЖ</p><h2>Выберите узел,<br/>чтобы начать</h2><p class="empty-copy">Изучайте устройство автомобиля, находите нужный узел и следуйте пошаговым инструкциям.</p><div class="empty-tip"><span>✳</span><p><b>Подсказка</b> — вращайте модель и нажимайте на подсвеченные детали.</p></div></div>
+          <div class="detail-content" id="detailContent" hidden></div>
+          <div class="panel-footer"><span><i class="status-dot"></i> СПРАВОЧНЫЙ РЕЖИМ</span><button id="safetyButton">О БЕЗОПАСНОСТИ <span>↗</span></button></div>
+        </aside>
+      </main>
+      <footer class="footer"><span>© 2026 ГАРАЖ 05 <span class="footer-sep">/</span> ОБУЧАЮЩИЙ ПРОТОТИП</span><span>НЕ ЗАМЕНЯЕТ ЗАВОДСКОЕ РУКОВОДСТВО ПО РЕМОНТУ</span><span class="footer-right">СОБРАНО С <span class="heart">♥</span> В ГАРАЖЕ</span></footer>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+    <div class="modal-backdrop" id="modalBackdrop" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-close" id="modalClose" aria-label="Закрыть">×</button><p class="eyebrow">ПРЕЖДЕ ЧЕМ НАЧАТЬ</p><h2 id="modalTitle">Безопасность —<br/>это часть ремонта.</h2><p>Инструкции и моменты затяжки здесь служат для знакомства с устройством автомобиля, а не как заводская ремонтная документация.</p><ul><li>Зафиксируйте автомобиль на ровной поверхности и используйте надёжные опоры.</li><li>Перед работой с электрикой отключайте минусовую клемму аккумулятора.</li><li>Для затяжки используйте поверенный динамометрический ключ.</li><li>Сверяйте данные с руководством именно для вашего двигателя и года выпуска.</li></ul><button class="modal-action" id="modalOk">ПОНЯТНО <span>→</span></button></section></div>
+    <script type="module" src="/src/app.js"></script>
+  </body>
+</html>
