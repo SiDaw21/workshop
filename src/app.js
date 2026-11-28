@@ -1,5 +1,7 @@
 import * as THREE from '/node_modules/three/build/three.module.js';
 import { OrbitControls } from '/node_modules/three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from '/node_modules/three/examples/jsm/loaders/DRACOLoader.js';
 
 const $ = s => document.querySelector(s);
 const host = $('#canvasHost'), listEl = $('#partList'), detailContent = $('#detailContent'), detailEmpty = $('#detailEmpty'), manualOverlay = $('#manualOverlay');
@@ -120,7 +122,7 @@ function initScene(){
  renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;renderer.shadowMap.enabled=true;renderer.domElement.setAttribute('aria-label','Интерактивная 3D модель автомобиля');host.appendChild(renderer.domElement);
  scene.add(new THREE.HemisphereLight(0xe1e9dc,0x263129,2));const key=new THREE.DirectionalLight(0xfff0d5,3);key.position.set(-4,8,5);key.castShadow=true;key.shadow.mapSize.set(1024,1024);scene.add(key);const rim=new THREE.DirectionalLight(0xc2e96b,2);rim.position.set(5,4,-5);scene.add(rim);
  const floor=new THREE.Mesh(new THREE.PlaneGeometry(100,100),new THREE.MeshStandardMaterial({color:0x171d19,roughness:.9}));floor.rotation.x=-Math.PI/2;floor.position.y=-.02;floor.receiveShadow=true;scene.add(floor);const grid=new THREE.GridHelper(32,32,0x394338,0x28302a);grid.position.y=-.01;grid.material.transparent=true;grid.material.opacity=.22;scene.add(grid);
- carRoot=new THREE.Group();carRoot.name='vaz-21053-procedural';scene.add(carRoot);buildCar();
+ carRoot=new THREE.Group();carRoot.name='vaz-21053-procedural';scene.add(carRoot);buildCar();loadLocalModel();
  controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,1.05,0);controls.enableDamping=true;controls.dampingFactor=.06;controls.minDistance=5;controls.maxDistance=16;controls.maxPolarAngle=Math.PI/2.03;controls.update();
  renderer.domElement.addEventListener('pointermove',onMove);renderer.domElement.addEventListener('pointerleave',()=>{hoveredId=null;refreshHighlights()});renderer.domElement.addEventListener('click',e=>{const hit=raycast(e);if(hit?.userData.partId)selectPart(hit.userData.partId)});
  resize();window.addEventListener('resize',resize);$('#loader').classList.add('done');animate();
@@ -148,12 +150,66 @@ function buildCar(){
  // rest of selectable engine-bay items
  for(const s of [-1,1]){box(carRoot,`rear-lamp-${s}`,[.3,.3,.06],[s*.98,1.2,2.98],0xa63c2e);}
 }
+async function loadLocalModel(){
+ const path='/models/vaz_2105.glb';
+ try{
+  const probe=await fetch(path,{method:'HEAD'});if(!probe.ok)return;
+  const draco=new DRACOLoader();draco.setDecoderPath('/node_modules/three/examples/jsm/libs/draco/');
+  const loader=new GLTFLoader();loader.setDRACOLoader(draco);
+  let gltf;try{gltf=await loader.loadAsync(path);}finally{draco.dispose();}
+  const imported=gltf.scene;imported.rotation.y=0;imported.updateMatrixWorld(true);
+  let bounds=new THREE.Box3().setFromObject(imported), size=bounds.getSize(new THREE.Vector3());
+  if(size.x>size.z)imported.rotation.y=Math.PI/2;
+  imported.updateMatrixWorld(true);bounds=new THREE.Box3().setFromObject(imported);size=bounds.getSize(new THREE.Vector3());
+  const longest=Math.max(size.x,size.z);if(!longest)throw new Error('Пустая или некорректная модель');
+  const scale=5.7/longest, center=bounds.getCenter(new THREE.Vector3());
+  imported.scale.setScalar(scale);imported.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
+  const modelRoot=new THREE.Group();modelRoot.name='vaz-2105-local-glb';modelRoot.add(imported);
+  scene.remove(carRoot);carRoot=modelRoot;scene.add(carRoot);hitMeshes.length=0;byPart.clear();
+  imported.traverse(obj=>{
+   if(!obj.isMesh)return;obj.castShadow=true;obj.receiveShadow=true;
+   const partId=partIdFromModelNames(obj);
+   if(partId)registerModelHit(obj,partId);
+  });
+  const normalizedSize=size.clone().multiplyScalar(scale);
+  if(!byPart.has('wheel'))addWheelHotspots(normalizedSize);
+  $('#hoodToggle').disabled=true;$('#hoodToggle').title='Открывание капота для загруженной модели ещё не настроено';
+  $('#sceneNote').textContent='Локальная GLB-модель загружена. Выберите деталь или главу в оглавлении.';
+  console.info('Загружена локальная модель ВАЗ-2105',size);
+ }catch(err){console.warn('Не удалось загрузить models/vaz_2105.glb; оставлена встроенная модель.',err);}
+}
+function partIdFromModelNames(obj){
+ const names=[];let node=obj;for(let i=0;node&&i<3;i++,node=node.parent)names.push(node.name||'');
+ const n=names.join(' ').toLocaleLowerCase('ru');
+ if(/wheel|tire|tyre|rim|колес|шина|шинок|диск колеса/.test(n))return 'wheel';
+ if(/brake|caliper|rotor|тормоз|суппорт|тормозн/.test(n))return 'brake';
+ if(/headlight|lamp|фара|оптик/.test(n))return 'headlight';
+ if(/spark|свеч/.test(n))return 'spark';
+ if(/battery|аккум/.test(n))return 'battery';
+ if(/hood|bonnet|капот/.test(n))return 'hood';
+ if(/door|двер/.test(n))return 'door';
+ if(/cylinder.?head|head.?block|гбц|головк/.test(n))return 'cylinder-head';
+ if(/engine|motor|двигател|мотор/.test(n))return 'engine';
+ return null;
+}
+function registerModelHit(mesh,id){
+ mesh.userData.partId=id;hitMeshes.push(mesh);if(!byPart.has(id))byPart.set(id,[]);byPart.get(id).push(mesh);
+ const mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+ baseEmissive.set(mesh,mats.map(m=>m?.emissive?.getHex?.()??0));
+}
+function addWheelHotspots(size){
+ const x=Math.max(size.x*.37,.72), z=Math.max(size.z*.34,1.65), y=Math.max(size.y*.2,.35);
+ for(const side of [-1,1])for(const axle of [-1,1]){
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(Math.max(size.x*.22,.48),Math.max(size.y*.42,.55),Math.max(size.z*.13,.55)),new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false}));
+  mesh.name=`wheel-hotspot-${side}-${axle}`;mesh.position.set(side*x,y,axle*z);mesh.userData.partId='wheel';carRoot.add(mesh);hitMeshes.push(mesh);
+ }
+}
 function raycast(e){const rect=renderer.domElement.getBoundingClientRect();pointer.x=((e.clientX-rect.left)/rect.width)*2-1;pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(pointer,camera);return raycaster.intersectObjects(hitMeshes,false)[0]?.object||null;}
 function onMove(e){if(e.buttons)return;const o=raycast(e);hoveredId=o?.userData.partId||null;renderer.domElement.style.cursor=hoveredId?'pointer':'grab';refreshHighlights();}
-function refreshHighlights(){for(const [id,meshes] of byPart)for(const m of meshes){if(!m.material.emissive)continue;const original=baseEmissive.get(m)||0;m.material.emissive.setHex(id===selectedId?0x799537:id===hoveredId?0x63813a:original);m.material.emissiveIntensity=id===selectedId?.34:id===hoveredId?.25:0;}}
+function refreshHighlights(){for(const [id,meshes] of byPart)for(const m of meshes){const mats=Array.isArray(m.material)?m.material:[m.material],saved=baseEmissive.get(m);for(let i=0;i<mats.length;i++){const mat=mats[i];if(!mat?.emissive)continue;const original=Array.isArray(saved)?(saved[i]??0):(saved??0);mat.emissive.setHex(id===selectedId?0x799537:id===hoveredId?0x63813a:original);mat.emissiveIntensity=id===selectedId?.34:id===hoveredId?.25:0;}}}
 function resize(){if(!renderer)return;const w=Math.max(host.clientWidth,1),h=Math.max(host.clientHeight,1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 function animate(){requestAnimationFrame(animate);controls?.update();renderer?.render(scene,camera);}
-function setHood(open){hoodOpen=open;hoodPivot.rotation.x=open ? 0.82 : 0;$('#hoodToggle').classList.toggle('open',open);$('#hoodToggle').setAttribute('aria-pressed',String(open));}
+function setHood(open){hoodOpen=open;if(hoodPivot)hoodPivot.rotation.x=open ? 0.82 : 0;$('#hoodToggle').classList.toggle('open',open);$('#hoodToggle').setAttribute('aria-pressed',String(open));}
 
 // Catalog and controls
 for(const b of document.querySelectorAll('.catalog-mode'))b.addEventListener('click',()=>{if(mode!==b.dataset.mode){selectedId=null;selectedRepairId=null;detailContent.hidden=true;detailEmpty.hidden=false;refreshHighlights();}mode=b.dataset.mode;filter='all';document.querySelectorAll('.filter-chip').forEach(x=>x.classList.toggle('active',x.dataset.filter==='all'));renderCatalog();});

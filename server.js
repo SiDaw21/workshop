@@ -32,7 +32,7 @@ const server = http.createServer(async (req, res) => {
       'Cache-Control': 'no-cache',
       'Access-Control-Allow-Origin': '*'
     });
-    res.end(body);
+    if (req.method === 'HEAD') res.end(); else res.end(body);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
   }
